@@ -93,6 +93,63 @@ Thí nghiệm: đọc **đúng** mã nhưng gửi lên dạng IN HOA (`76KPB`) �
 Đó cũng là lý do Phase 1 (`return ans.trim()`, giữ nguyên chữ) đạt ≥99%, còn bản Phase 3 đầu
 tiên — có thêm `.toUpperCase()` — sai 100% dù OCR đọc đúng.
 
+### 1.5. Khảo sát connection affinity (đo trực tiếp, 2026-07-22)
+
+Khảo sát trực tiếp bổ sung (curl + Node `https.Agent` + `got@13` thật, ~200 request tới
+`tracuunnt.gdt.gov.vn`, throttle 1.5-2s/lượt) để trả lời câu hỏi: **cái gì thật sự quyết định việc
+GET captcha và POST có rơi vào cùng 1 backend node hay không** — cookie (JSESSIONID/`TS...`) hay kết
+nối TCP?
+
+**Test A — cô lập biến, N=15/nhánh, độ trễ ~0ms, CÙNG 1 cookie jar (đầy đủ JSESSIONID + `TS0151a243`
++ `TS2ec19012027` + `SCOUTER`) ở cả hai nhánh, biến DUY NHẤT = có tái dùng TCP connection hay không:**
+
+| Nhánh | Giữ nguyên node |
+|---|---|
+| `reuse=true` (giữ 1 socket) | **15/15 (100%)** |
+| `reuse=false` (mở socket mới mỗi request, cookie y hệt) | **1/15 (7%)** |
+
+⇒ **Connection-driven, KHÔNG PHẢI cookie-driven.** Cookie (kể cả cookie F5 ASM tưởng là persistence
+cookie) không quyết định routing ở site này — chỉ việc giữ nguyên kết nối TCP mới quyết định.
+
+**Test B — idle vs. heartbeat, N=6/nhánh, độ trễ 8000ms (mô phỏng thời gian giải captcha thật), luôn
+giữ 1 connection:**
+
+| Nhánh | Giữ nguyên node |
+|---|---|
+| idle (không làm gì trong lúc chờ) | 3/6 (50%) |
+| heartbeat (chạm nhẹ ~1.5s/lần, KHÔNG gọi lại `captcha.png`) | 4/6 (67%) |
+
+N=6 quá nhỏ để khẳng định heartbeat tốt hơn idle có ý nghĩa thống kê, nhưng CẢ HAI đều cao hơn hẳn
+baseline "mở connection mới" (7% ở Test A) — điểm quan trọng nhất: **chỉ cần giữ nguyên 1 connection
+TCP xuyên suốt (kể cả hoàn toàn idle) đã giữ được ~50% xác suất trúng ở độ trễ 8 giây thực tế**, tốt
+hơn nhiều so với việc mở connection mới mỗi lần.
+
+**got-reuse-check — kiểm chứng bằng chính driver thật (`got@13`, không phải mô phỏng), N=4, độ trễ
+6000ms:** đọc `response.request.reusedSocket` (API chính thức của `got`, forward từ
+`http.ClientRequest.reusedSocket` của Node) song song với việc JSESSIONID có bị cấp lại không:
+
+```
+trial 1-4: reusedSocket=true (connection KHÔNG hề chết) NHƯNG jsessionReissued=true (node đổi) — 4/4
+```
+
+⇒ **Bác bỏ giả thuyết "socket chết là nguyên nhân duy nhất".** Client-side connection được xác nhận
+vẫn sống (không bị đóng/thay — đo bằng API chính thức, không phải suy đoán), nhưng backend vẫn đổi.
+Cơ chế thật nhiều khả năng nằm ở tầng F5-to-backend connection pool (kiểu OneConnect), chọn lại
+backend theo elapsed time, tách biệt một phần khỏi việc client có giữ được connection hay không.
+
+**Hai giả thuyết khác đã thử và BÁC BỎ bằng dữ liệu (không dùng, để không lặp lại công khảo sát):**
+
+- *"Có 1 node mặc định cố định luôn nhận response"*: mẫu N=6 độc lập cho node "trượt" rải đều
+  (rd2×3/ppd×1/l0q×1), không dồn về 1 node — và dù có dồn thật, cũng không có lever nào để CHỌN node
+  theo tên từ phía client (chỉ có 1 hostname công khai, LB tự quyết định nội bộ).
+- *"Check `reusedSocket` ngay trước POST để bỏ captcha chết sớm, khỏi tốn 1 nhịp solve+POST"*: đã test
+  trực tiếp bằng `got` thật (bảng trên) — tín hiệu này KHÔNG dự đoán được trúng/trượt ở độ trễ thực tế
+  (`reusedSocket=true` xảy ra ở CẢ lượt trúng lẫn lượt trượt), nên không dùng được làm "early-exit".
+
+⇒ **Kết luận dùng cho §2.4 và I1/I3 (§3.0):** vẫn không có cách nào target đích danh 1 node từ client;
+nhưng giữ 1 connection dính (đặc biệt ở độ trễ thấp) là đòn bẩy thật, đo được, và là cơ sở cho chiến
+lược batch-level connection persistence ở §2.4.
+
 ---
 
 ## 2. Nguyên nhân gốc của lỗi "nhập đúng vẫn sai"
@@ -108,6 +165,15 @@ Ghép các bằng chứng lại, có **3 nguyên nhân độc lập**, bất k�
 > **Chốt lại (đã kiểm chứng LIVE):** captcha khoá theo **node phục vụ ảnh** và **đổi mỗi lần tải ảnh**. Vì routing ngẫu nhiên nên **không thể ghim node bằng cookie**; lời giải là **ghim JSESSIONID của node X rồi POST lặp tới khi trúng lại X** (xem §2.2). Bất biến còn lại: *một cookie jar — tải ảnh đúng 1 lần — luôn gửi `Referer` — một proxy dính theo phiên*.
 >
 > **Đính chính so với bản đầu:** giả định ban đầu "F5 sticky, chỉ cần giữ cookie `TS`" là SAI. Thực tế F5 ở đây **không dính** — phải dùng chiến lược retry-until-same-node.
+>
+> **Đính chính lần 2 (2026-07-22, số liệu ở §1.5):** phát biểu "không thể ghim node bằng cookie" ở
+> trên vẫn ĐÚNG — nhưng **CÓ THỂ ghim node bằng cách giữ nguyên 1 kết nối TCP** (connection-level,
+> không phải cookie-level). Cookie (`JSESSIONID`/`TS...`) vẫn CẦN THIẾT để server nhận diện đúng phiên
+> MỘT KHI request đã rơi đúng node, nhưng bản thân cookie KHÔNG quyết định request đó rơi vào node
+> nào — quyết định đó nằm ở việc có tái sử dụng kết nối TCP đang có hay mở kết nối mới. Vì vậy cụm
+> "ghim `JSESSIONID` của node X" ở §2.2 bên dưới nên hiểu là **"ghim BẰNG CÁCH giữ nguyên kết nối TCP
+> đã lấy captcha"**, không phải "gửi lại đúng giá trị cookie". Điều này biến vòng lặp retry từ chỗ
+> THUẦN TUÝ xác suất độc lập (~1/N mỗi lần) thành có đòn bẩy thật — xem chiến lược batch-level ở §2.4.
 
 ### 2.1. Sơ đồ nguyên nhân lỗi (luồng SAI — R2 round-robin)
 
@@ -191,6 +257,61 @@ ghi log thô vào `bench-log.jsonl`. Chạy 1 lượt KHÔNG `PROXY_URL` (đã s
 biến I1–I6 ở §3.0 — không thể chứng minh OneConnect tắt từ bên ngoài nên vòng lặp vẫn là fallback
 bắt buộc.
 
+### 2.4. Chiến lược batch-level connection persistence (2026-07-22, dựa trên §1.5)
+
+Vòng lặp POST-lặp-tới-khi-trúng (I3) vẫn là fallback bắt buộc (§2.2) — nhưng §1.5 cho thấy nó không
+cần THUẦN TUÝ dựa vào may rủi round-robin (~1/N mỗi lần, độc lập): **giữ nguyên 1 kết nối TCP xuyên
+suốt cho tới khi thật sự trượt** nâng xác suất trúng của MỖI lượt thử lên rất nhiều (gần 100% ở độ trễ
+thấp), và lợi ích đó không cần dừng lại ở PHẠM VI một lượt tra cứu — nó áp dụng được cho CẢ MỘT BATCH
+nhiều lượt tra liên tiếp của một worker.
+
+**Ý tưởng:** thay vì mở 1 connection MỚI cho MỖI lượt `.lookup()` (như hiện tại — xem `makeClient()`
+ở §4), cache một `https.Agent`/`HttpsProxyAgent` (`keepAlive: true`) THEO TỪNG proxy key (kể cả key
+"không proxy"), tạo LAZY lần đầu cần tới, và TÁI SỬ DỤNG cho mọi lượt `.lookup()` sau đó rơi vào cùng
+proxy đó — thay vì huỷ đi sau mỗi lượt.
+
+```mermaid
+flowchart LR
+    subgraph OLD["Trước — 1 connection / 1 lượt"]
+        direction TB
+        O1["lượt 1: mở connection mới → GET→captcha→POST → HUỶ connection"]
+        O2["lượt 2: mở connection MỚI → GET→captcha→POST → HUỶ connection"]
+        O3["lượt 3: mở connection MỚI → ..."]
+    end
+    subgraph NEW["Sau — 1 connection / cả batch (theo proxy key)"]
+        direction TB
+        N1["lượt 1: dùng connection cache[proxy] (tạo mới nếu chưa có)"]
+        N2["lượt 2: TÁI SỬ DỤNG connection cache[proxy] — vẫn ấm"]
+        N3["lượt 3: TÁI SỬ DỤNG — chỉ mở lại nếu I3 phát hiện trượt/connection lỗi"]
+    end
+    style OLD fill:#fbeaea,stroke:#c0392b,color:#000
+    style NEW fill:#eafbea,stroke:#27ae60,color:#000
+```
+
+**Vì sao thiết kế này không đụng tới các bất biến khác:**
+
+- **Không đổi nhịp xoay proxy** — `nextProxy()` vẫn xoay theo TỪNG lượt như cũ (không đổi lever phân
+  tải/chống-phát-hiện theo IP, I5 giữ nguyên); chỉ khác là mỗi khi một proxy "quay lại" trong vòng
+  xoay, nó dùng LẠI connection ấm của chính nó thay vì mở connection mới.
+- **Không đổi vòng lặp I3** — POST vẫn được gửi và kiểm `Set-Cookie: JSESSIONID` y hệt; đó vẫn là
+  cách DUY NHẤT để biết trúng/trượt (post-hoc) — không có tín hiệu nào phía client báo trước được
+  trượt (đã test và bác bỏ ở §1.5). Khi trượt, vòng lặp I3 hiện có TỰ ĐỘNG trở thành fallback đúng
+  như trước.
+- **Không target node theo tên** — không cache theo "node X", chỉ cache theo proxy key; node nào phục
+  vụ là do LB tự quyết định, đúng bản chất đã xác nhận ở §1.5.
+- **Không phá I2** — mỗi lượt `.lookup()` vẫn là 1 phiên/captcha MỚI (cookie jar riêng từng lượt);
+  chỉ có TRANSPORT (connection) là tài nguyên dài hạn được chia sẻ, không phải danh tính phiên (xem
+  phân biệt `SessionContext` ↔ `ConnectionPool` ở §4).
+
+**KHÔNG áp dụng** (đã thử, bác bỏ bằng thực nghiệm ở §1.5 — không làm lại):
+- Ghim/chọn node theo tên (`rd2`, `l0q`, …) — không có lever để yêu cầu LB route tới 1 node cụ thể.
+- Check `reusedSocket` ngay trước POST để bỏ sớm captcha "chết" — tín hiệu này không phân biệt được
+  trúng/trượt ở độ trễ thực tế.
+
+**Known-gap liên quan (chưa sửa, xem §7.6):** cache theo proxy chỉ có tác dụng nếu MỖI worker sở hữu
+cache RIÊNG của nó — `phase4/worker.ts` hiện tại tạo một `MstLookupPipeline` DÙNG CHUNG cho mọi worker
+khi `CONCURRENCY>1`, sẽ triệt tiêu lợi ích này nếu không tách instance theo worker trước khi bật cache.
+
 ---
 
 ## 3. Kiến trúc pipeline (5 tầng tuần tự + tầng giải captcha cắm nóng)
@@ -199,7 +320,7 @@ Cấu trúc theo đúng xác nhận: 5 tầng đi tuần tự, riêng **tầng g
 
 | Tầng | Tên | Trách nhiệm | Bất biến bắt buộc |
 |---|---|---|---|
-| **1** | **GET mstdn.jsp** | Gửi request tới `https://tracuunnt.gdt.gov.vn/tcnnt/mstdn.jsp` (khởi tạo phiên, ghim proxy/node) | 1 phiên = 1 cookie jar cố định |
+| **1** | **GET mstdn.jsp** | Gửi request tới `https://tracuunnt.gdt.gov.vn/tcnnt/mstdn.jsp` — TÁI SỬ DỤNG connection ấm của batch nếu có (§2.4), chỉ mở connection mới nếu chưa có/đã trượt | 1 phiên = 1 cookie jar cố định; 1 batch (theo proxy key) = 1 connection dính tới khi trượt (§2.4) |
 | **2** | **Nhận HTML + cookie** | Nhận response, **trích & lưu cookie** `JSESSIONID` (+ `TS`, `SCOUTER`) vào jar; đọc `nodeId` từ JSESSIONID | Giữ nguyên toàn bộ cookie server set |
 | **3** | **GET ảnh captcha (cùng cookie)** | GET `captcha.png?uid=` **bằng đúng jar của Tầng 2**, **đúng 1 lần**, lưu bytes + timestamp | **Không bao giờ tải lại** ảnh sau khi đã lấy |
 | **Giải captcha** ⭐ | **CaptchaSolver** (Strategy, cắm nóng) | Ra text từ ảnh Tầng 3: ① Nhập thủ công (Phase 1) → ② Dịch vụ 2captcha/anti-captcha (Phase 2) → ③ OCR Tesseract/ddddocr (Phase 3) | Không trigger tải lại captcha; giữ nguyên phiên |
@@ -214,9 +335,9 @@ Cấu trúc theo đúng xác nhận: 5 tầng đi tuần tự, riêng **tầng g
 
 | # | Bất biến | Vi phạm thì sao | Ai chịu trách nhiệm |
 |---|---|---|---|
-| **I1** | GET captcha và POST cùng thuộc **node X đã phát ảnh** — ghim `JSESSIONID` của X | Node khác không có mã ⇒ sai dù đọc đúng (**R2**) | Driver |
+| **I1** | GET captcha và POST phải đi qua **CÙNG 1 kết nối TCP đã phát ảnh** — không phải "cùng giá trị cookie" (cookie không quyết định routing, xem §1.5/§2.4). `JSESSIONID` của node X vẫn phải gửi kèm để SERVER nhận đúng phiên một khi đã rơi đúng node, nhưng tự thân việc gửi cookie KHÔNG ghim được node nếu kết nối bị đổi | Node khác không có mã ⇒ sai dù đọc đúng (**R2**) | Driver |
 | **I2** | GET `captcha.png` **đúng 1 lần**; solver **chỉ nhận `Buffer`**, không tự tải lại | Mã người/AI nhìn thấy hết hiệu lực (**R1**) | Driver + Solver |
-| **I3** | F5 không dính ⇒ **POST lặp với `JSESSIONID` cố định = X** tới khi trúng lại X (nhận biết: response **không** cấp `JSESSIONID` mới). Ưu tiên giữ 1 kết nối TCP xuyên suốt GET captcha→POST (`keepAlive:true`) để giảm số lần thử kỳ vọng — xem §2.3; vòng lặp vẫn là fallback bắt buộc vì phụ thuộc cấu hình OneConnect phía server không quan sát được từ ngoài | Xác suất trúng chỉ ~1/N mỗi lần, hầu hết là sai | Driver |
+| **I3** | F5 không dính theo cookie ⇒ **giữ nguyên 1 kết nối TCP xuyên suốt GET captcha → mọi POST** là đòn bẩy chính (đã đo: ~100% trúng ở độ trễ thấp, §1.5), áp dụng ở PHẠM VI CẢ BATCH chứ không chỉ 1 lượt (§2.4). Vòng lặp **POST lặp với `JSESSIONID` cố định = X tới khi trúng lại X** (nhận biết: response **không** cấp `JSESSIONID` mới) vẫn PHẢI giữ làm fallback bắt buộc — đã đo (§1.5) rằng ngay cả kết nối được xác nhận còn sống cũng có thể bị đổi node theo độ trễ (cơ chế nhiều khả năng ở tầng F5-to-backend connection pool), nên không có gì đạt 100% | Không giữ kết nối ⇒ xác suất trúng chỉ ~1/N mỗi lần (đã đo ~7%, gần worst-case); có giữ kết nối mà không có fallback ⇒ vẫn có tỉ lệ trượt thật ở độ trễ thực tế | Driver |
 | **I4** | Luôn gửi `Referer: mstdn.jsp` + cùng `User-Agent`; giữ cookie `TS`; **throttle** giữa các POST | Thiếu Referer ⇒ ảnh rỗng ~245B; bắn dồn ⇒ **429 Too Many Requests** | Driver |
 | **I5** ⭐ | **Một phiên = một proxy dính (sticky).** Cả GET trang → GET captcha → mọi POST của một lượt phải đi qua **đúng một** lối ra mạng. Cấu hình chung: env `PROXY_URL` | Đổi IP giữa chừng ⇒ mất session/node đang ghim — tự tay tái tạo **R2/R3** | Tầng proxy + Driver |
 | **I6** ⭐ | **GIỮ NGUYÊN HOA/THƯỜNG của mã captcha.** Không `.toUpperCase()`/`.toLowerCase()` ở bất kỳ tầng nào: solver, ô nhập của người, CSS `text-transform`, hay prompt gửi LLM | Captcha **phân biệt hoa/thường** ⇒ `CAPTCHA_WRONG` **dù mã đọc đúng, node đúng, gửi nhanh** — cực khó chẩn đoán vì mọi thứ khác đều "xanh" | Solver + UI duyệt |
@@ -294,6 +415,7 @@ sequenceDiagram
     participant SITE as tracuunnt.gdt.gov.vn
     participant SV as CaptchaSolver
 
+    Note over PL,SITE: TÁI SỬ DỤNG connection ấm của batch nếu có (§2.4); chỉ mở mới nếu chưa có/đã trượt
     PL->>SITE: (T1) GET mstdn.jsp
     SITE-->>S: (T2) HTML + Set-Cookie JSESSIONID/TS/SCOUTER (ghim vào jar)
     PL->>SITE: (T3) GET captcha.png?uid=  [gửi cả jar] — CHỈ 1 LẦN
@@ -301,7 +423,7 @@ sequenceDiagram
     Note over PL: lưu ảnh + t_acquire + snapshot cookie
     PL->>SV: (Giải captcha) solve(imageBytes) — 1 lần
     SV-->>PL: text = "7K9QF"
-    Note over PL: GHIM JSESSIONID node X
+    Note over PL: Đã ghim node X NHỜ giữ nguyên kết nối TCP (không phải nhờ cookie — §1.5/§2.4); JSESSIONID vẫn gửi kèm để server nhận đúng phiên
     loop (T4) POST tới khi trúng node X
         PL->>SITE: POST mst,captcha,cm=cm [JSESSIONID CỐ ĐỊNH = X]
         alt trượt node (có Set-Cookie JSESSIONID mới)
@@ -351,6 +473,11 @@ classDiagram
         +createdAt
         +captchaFetchCount
     }
+    class ConnectionPool {
+        <<sở hữu bởi MstLookupPipeline, §2.4>>
+        +getAgent(proxyKey) Agent
+        +destroyAll() void
+    }
     class CaptchaSolver {
         <<interface>>
         +solve(img: Buffer) Promise~string~
@@ -393,6 +520,7 @@ classDiagram
     MstLookupPipeline --> SessionGuard
     MstLookupPipeline --> ResultParser
     MstLookupPipeline --> HttpClient
+    MstLookupPipeline --> ConnectionPool : cache theo proxy key, sống xuyên nhiều lượt (§2.4)
     CaptchaSolver <|.. HumanInLoopSolver
     CaptchaSolver <|.. DdddocrSolver
     CaptchaSolver <|.. AiVisionSolver
@@ -415,7 +543,7 @@ classDiagram
 - **Template Method** — `MstLookupPipeline.run()` cố định khung 5 bước (bootstrap → acquire → solve → guard → submit → parse); chỉ solver thay đổi.
 - **Facade + DI qua constructor** — pipeline nhận `HttpClient`, `CaptchaSolver`, `SessionGuard` qua constructor (không new bên trong) → test được, không global state.
 - **Guard/Invariant object** — `SessionGuard` gom toàn bộ kiểm tra bất biến (node/tải lại/timeout) vào một chỗ, tránh rải rác if lồng nhau.
-- **Session per attempt (Object lifecycle)** — mượn tinh thần `SessionPool`: một `SessionContext` = một danh tính; hỏng thì retire, không tái sử dụng.
+- **Session per attempt (Object lifecycle)** — mượn tinh thần `SessionPool`: một `SessionContext` (danh tính LOGIC: cookie jar, node, captcha) = một lượt; hỏng thì retire, không tái sử dụng. **Tách bạch khỏi đó**: kết nối TCP (transport, `ConnectionPool`, §2.4) sống xuyên NHIỀU `SessionContext` trong cùng batch/proxy key — danh tính logic (ngắn hạn, per-lượt, giữ I2 "mỗi lượt = 1 phiên + captcha mới") tách khỏi tài nguyên transport (dài hạn, per-batch, chỗ đòn bẩy connection-affinity ở §1.5/§2.4 phát huy tác dụng).
 
 **Chống lặp (DRY):** mọi HTTP đi qua một `HttpClient` duy nhất luôn đính kèm cookie jar + proxy của `SessionContext` → không có chỗ nào tự tay set cookie, nên không thể "quên" cookie `TS`/`SCOUTER` (diệt tận gốc R2/R3).
 
@@ -427,7 +555,7 @@ classDiagram
 |---|---|
 | SessionContext (cookie jar + node) | `Session` của `SessionPool` (tự giữ cookie qua các request) |
 | Ghim proxy/node theo phiên | `ProxyConfiguration` + `useSessionPool: true` (proxy dán theo session) |
-| Không rotate giữa GET captcha và POST | `maxPoolSize`/`sessionRotationCount`; giữ nguyên `session` trong 1 handler |
+| Không rotate giữa GET captcha và POST, và (§2.4) không rotate giữa NHIỀU lượt trong cùng batch | `sessionRotationCount` đặt CAO (hoặc tắt rotate tự động); chỉ đổi `session`/proxy khi I3 phát hiện trượt (ném `SessionError`) hoặc theo nhịp đổi-proxy đã cấu hình — KHÔNG rotate mỗi request |
 | Tải HTML + parse kết quả | `HttpCrawler` + `parseWithCheerio()` |
 | Phân loại kết quả theo nhãn | `Router` + `request.label` (SUCCESS / CAPTCHA_WRONG / NOT_FOUND) |
 | Hủy phiên khi captcha sai | ném `SessionError` → Crawlee tự retire session + retry với phiên mới |
@@ -742,6 +870,14 @@ FROM c WHERE t.id=c.id RETURNING t.*;
 > ⚠️ **Nhiều worker ≠ bắn nhanh hơn.** §0 vẫn có hiệu lực: giới hạn tổng số request/phút của **cả hệ
 > thống**, không phải mỗi worker. Và mỗi worker phải có **proxy/lối ra riêng, dính theo phiên** (I5) —
 > hai worker chung một IP chỉ làm F5 WAF trả 429 sớm hơn.
+>
+> ⚠️ **Known-gap (2026-07-22, CHƯA SỬA):** `phase4/worker.ts` `main()` hiện tạo **một
+> `MstLookupPipeline` DÙNG CHUNG cho MỌI worker** khi `CONCURRENCY>1` (`new BatchRunner(store,
+> pipeline, ...)` lặp lại với cùng 1 `pipeline`). Cache connection theo proxy key (§2.4) đặt bên
+> trong `MstLookupPipeline` sẽ VÔ TÁC DỤNG (hoặc tệ hơn — làm các worker tranh chấp cùng 1 connection)
+> nếu không tách MỖI worker một `MstLookupPipeline` RIÊNG (và do đó một `ConnectionPool` riêng) trước
+> khi bật cache. Cần sửa `main()` để mỗi worker tự gọi `makeRealPipeline()` của chính nó — việc này
+> để lại cho một lượt sửa code riêng, KHÔNG nằm trong bản cập nhật tài liệu này.
 
 ### 7.7. Vị trí trong kiến trúc — `Store` là một interface, giống `CaptchaSolver`
 
