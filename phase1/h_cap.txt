@@ -1,0 +1,12 @@
+HTTP/1.1 200 OK
+Cache-Control: private,no-cache,no-store
+Content-Type: image/png
+Content-Language: en-US
+Set-Cookie: SCOUTER=z6oo5eoc521bca; Expires=Sat, 07-Aug-94 12:22:34 GMT
+Set-Cookie: JSESSIONID=0000RzhIScX9DDRHJalUfAHCA65:19ciqlrd2; Path=/
+Date: Mon, 20 Jul 2026 09:08:27 GMT
+Expires: Thu, 01 Dec 1994 16:00:00 GMT
+Strict-Transport-Security: max-age=16070400; includeSubDomains; preload
+Set-Cookie: TS0151a243=011c0ae7400b56beafe19941b3d2cee808e1c8dd246f93fe36207e22b92bc2633216c65a551a181795d2be0521b721438bc9f2be805167714d81b842ab1c228227a58afeaed47eaeebc37f3a1003cbffe47495ee3f; Path=/; Domain=.tracuunnt.gdt.gov.vn
+Transfer-Encoding: chunked
+

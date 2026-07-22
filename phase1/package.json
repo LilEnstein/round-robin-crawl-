@@ -1,0 +1,22 @@
+{
+    "name": "mst-lookup-phase1",
+    "private": true,
+    "type": "module",
+    "scripts": {
+        "lookup": "tsx pipeline.ts",
+        "bench": "tsx bench.ts",
+        "test": "vitest run",
+        "test:watch": "vitest",
+        "typecheck": "tsc --noEmit"
+    },
+    "dependencies": {
+        "got": "^13.0.0",
+        "https-proxy-agent": "^9.1.0"
+    },
+    "devDependencies": {
+        "@types/node": "^24.0.0",
+        "tsx": "^4.4.0",
+        "typescript": "^5.6.0",
+        "vitest": "^3.0.0"
+    }
+}

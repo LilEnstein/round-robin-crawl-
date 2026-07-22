@@ -1,0 +1,26 @@
+{
+  "name": "mst-lookup-phase3",
+  "private": true,
+  "type": "module",
+  "description": "Phase 3 · Giai đoạn 1 — AI đọc captcha (ddddocr mặc định, Claude fallback) cắm vào pipeline got của Phase 1",
+  "scripts": {
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit",
+    "run": "tsx run.ts",
+    "csv": "tsx result-parser.ts",
+    "check": "tsx check-captcha.ts",
+    "bench": "tsx bench.ts",
+    "ocr": "ocr-service\\.venv\\Scripts\\python -m uvicorn server:app --host 127.0.0.1 --port 8000 --app-dir ocr-service",
+    "ocr:posix": "ocr-service/.venv/bin/python -m uvicorn server:app --host 127.0.0.1 --port 8000 --app-dir ocr-service"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.110.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.0",
+    "vitest": "^3.0.0"
+  }
+}

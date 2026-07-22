@@ -1,0 +1,6 @@
+# ddddocr kéo theo onnxruntime + numpy. Pillow khai báo tường minh vì server dùng
+# để flatten ảnh RGBA (nền trong suốt) -> nền trắng trước khi OCR.
+ddddocr
+pillow
+fastapi
+uvicorn[standard]

@@ -1,0 +1,19 @@
+{
+  "name": "mst-lookup-phase5",
+  "private": true,
+  "type": "module",
+  "description": "Phase 5 · M1 — giao diện web chạy pipeline: ReviewHub + WebReviewer + server SSE. Dùng lại nguyên pipeline Phase 1 và solver Phase 3.",
+  "scripts": {
+    "start": "node --experimental-sqlite --import tsx main.ts",
+    "measure": "tsx measure-ttl.ts",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.0",
+    "vitest": "^3.0.0"
+  }
+}

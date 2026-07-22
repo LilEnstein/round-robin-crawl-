@@ -1,0 +1,37 @@
+# Dependencies
+node_modules/
+**/node_modules/
+
+# Env files — chứa proxy/API key/DB password, tuyệt đối không commit
+.env
+**/.env
+!.env.example
+!**/.env.example
+
+# Python venv / cache (phase3/ocr-service)
+.venv/
+**/.venv/
+__pycache__/
+**/__pycache__/
+
+# SQLite data (phase4)
+*.db
+*.db-wal
+*.db-shm
+
+# Local/generated artifacts
+result.html
+result.csv
+result-*.html
+verify-out/
+debug/
+bench-log.jsonl
+captcha-current.png
+
+# Test fixtures with real captcha images/labels
+fixtures/*.png
+fixtures/labels.json
+
+# OS / editor
+.DS_Store
+Thumbs.db

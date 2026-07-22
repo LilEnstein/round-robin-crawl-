@@ -1,0 +1,29 @@
+{
+  "name": "mst-lookup-phase4",
+  "private": true,
+  "type": "module",
+  "description": "Phase 4 — Tầng lưu trữ (SQLite/PostgreSQL) + chạy hàng loạt + resume. Dùng lại nguyên pipeline Phase 1 và solver Phase 3.",
+  "scripts": {
+    "ingest": "node --experimental-sqlite --import tsx ingest.ts",
+    "work": "node --experimental-sqlite --import tsx worker.ts",
+    "reparse": "node --experimental-sqlite --import tsx reparse.ts",
+    "export": "node --experimental-sqlite --import tsx export.ts",
+    "stats": "node --experimental-sqlite --import tsx stats.ts",
+    "verify": "node --experimental-sqlite --import tsx verify.ts",
+    "pg:up": "docker run -d --name mst-pg -e POSTGRES_PASSWORD=mst -e POSTGRES_USER=mst -e POSTGRES_DB=mst -p 5432:5432 postgres:16",
+    "pg:down": "docker rm -f mst-pg",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit"
+  },
+  "optionalDependencies": {
+    "pg": "^8.13.0"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.5.4",
+    "@types/node": "^24.0.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.0",
+    "vitest": "^3.0.0"
+  }
+}

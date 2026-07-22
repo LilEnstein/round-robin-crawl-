@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>MST Lookup — Trạm duyệt captcha</title>
+<link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+<div class="wrap">
+
+  <header class="top">
+    <div class="brandmark">MST</div>
+    <div class="brandtext">
+      <h1>Trạm duyệt captcha — Tra cứu mã số thuế</h1>
+      <p>Người kiểm tra ở giữa · AI đọc captcha, bạn duyệt rồi mới gửi</p>
+    </div>
+    <div class="spring"></div>
+    <span class="conn" id="conn">đang kết nối…</span>
+  </header>
+
+  <!-- Dải cấu hình: đọc từ /api/config — đúng những gì tiến trình đang chạy, không hard-code -->
+  <div class="cfgstrip" id="cfgstrip">
+    <span class="chip">đang đọc cấu hình…</span>
+  </div>
+
+  <!-- 1. Tra cứu -->
+  <section class="card pad-lg">
+    <div class="card-head">
+      <span class="step">1</span>
+      <h2>Tra cứu</h2>
+      <span class="sub">thay cho <span style="font-family:var(--mono)">npx tsx run.ts &lt;MST&gt;</span></span>
+    </div>
+    <div class="qrow">
+      <div class="field grow">
+        <label class="lab" for="mst">Mã số thuế cần tra</label>
+        <input class="txt mst" id="mst" value="0101248141" inputmode="numeric" autocomplete="off" spellcheck="false" />
+      </div>
+      <button class="btn brand lg" id="startBtn">Get captcha</button>
+    </div>
+    <!--
+      Bản demo có ô chọn "Bộ đọc" (ddddocr/claude/hybrid). Ở bản thật KHÔNG có, vì solver được
+      dựng MỘT LẦN lúc khởi động theo env SOLVER/REVIEW/CAPTURE (phase3/config.ts) — đổi giữa
+      chừng là thay linh kiện dưới chân pipeline đang chạy. Muốn đổi: sửa phase3/.env rồi khởi
+      động lại. Solver đang dùng hiện ở dải cấu hình phía trên.
+    -->
+  </section>
+
+  <!-- 2. Duyệt -->
+  <section class="card pad-lg hidden" id="reviewCard">
+    <div class="card-head">
+      <span class="step">2</span>
+      <h2>Duyệt mã — bấm nút thì mới gửi</h2>
+      <span class="sub" id="attemptLabel">lượt #1</span>
+    </div>
+
+    <div class="review-grid">
+      <div class="pane">
+        <div class="plab">Ảnh captcha thật <span class="tag">từ cổng thuế</span></div>
+        <div class="cap-frame">
+          <img id="capImg" alt="ảnh captcha lấy từ tracuunnt.gdt.gov.vn" />
+        </div>
+        <div class="cap-note">Chưa có gì được gửi lên cổng thuế.</div>
+      </div>
+
+      <div class="pane">
+        <div class="plab">Mã sẽ gửi <span class="tag" id="solverTag">AI đọc · sửa được</span></div>
+        <input class="code-input" id="codeInput" autocomplete="off" spellcheck="false" aria-label="mã sẽ gửi" />
+        <div class="count-row">
+          <span class="count-badge" id="countBadge">0/5 ký tự</span>
+          <span class="clock" id="clock">–</span>
+          <span class="count-hint"><b>Enter</b> = gửi nhanh</span>
+        </div>
+
+        <div class="cmp">
+          <div class="cmp-lab">Soi từng ký tự
+            <span class="mini">phân biệt HOA / thường · ô vàng = dễ đọc nhầm</span>
+          </div>
+          <div class="cmp-boxes" id="cmpBoxes"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="review-actions">
+      <button class="btn confirm lg" id="submitBtn">Submit</button>
+      <button class="btn warn" id="repairBtn">Repair</button>
+      <button class="btn ghost" id="retryBtn">Get new captcha </button>
+    </div>
+  </section>
+
+  <!-- 3. Kết quả -->
+  <section class="card pad-lg hidden" id="resultCard">
+    <div class="card-head">
+      <span class="step">3</span>
+      <h2>Kết quả tra cứu</h2>
+      <span class="sub" id="resultSub"></span>
+    </div>
+
+    <div class="banner" id="resultBanner">
+      <span class="kind" id="bannerKind">SUCCESS</span>
+      <span class="say" id="bannerSay"></span>
+      <span class="meta" id="bannerMeta"></span>
+    </div>
+
+    <div class="tablewrap" id="tableWrap">
+      <table>
+        <thead>
+          <tr>
+            <th>STT</th><th>MST</th><th>Tên người nộp thuế</th>
+            <th>Địa chỉ trụ sở / KD</th><th>Cơ quan thuế</th><th>Trạng thái MST</th>
+          </tr>
+        </thead>
+        <tbody id="resultBody"></tbody>
+      </table>
+    </div>
+
+    <div class="result-actions">
+      <button class="btn brand" id="csvBtn">Xuất CSV (mở bằng Excel)</button>
+      <button class="btn ghost" id="againBtn">Tra mã khác</button>
+      <span class="grow"></span>
+      <span class="count-hint">CSV do server dựng bằng <span style="font-family:var(--mono)">toCsv()</span> của Phase 3 · có BOM UTF-8</span>
+    </div>
+  </section>
+
+  <!-- 4. Chạy hàng loạt (Phase 4) — ẩn nếu không mở được CSDL -->
+  <section class="card pad-lg hidden" id="batchCard">
+    <div class="card-head">
+      <span class="step">4</span>
+      <h2>Chạy hàng loạt</h2>
+      <span class="sub">thay cho <span style="font-family:var(--mono)">npm run ingest · work · export</span></span>
+    </div>
+
+    <div class="drop" id="drop">
+      <input type="file" id="fileInput" accept=".csv,.txt" hidden />
+      <b>Kéo thả file .csv / .txt vào đây</b>
+      <span>hoặc bấm để chọn · mỗi dòng một mã số thuế · nạp lại cùng file không tạo bản trùng</span>
+      <span id="ingestInfo" class="ingest-info"></span>
+    </div>
+
+    <div class="pausebar hidden" id="reviewWarn"></div>
+
+    <div class="statgrid" id="statGrid"></div>
+
+    <div class="pausebar hidden" id="pauseBar">
+      Bị chặn vì gọi quá dày (429) — cả lô đang nghỉ, còn <b id="pauseLeft">–</b>. Không bấm Chạy lúc này.
+    </div>
+
+    <div class="result-actions">
+      <button class="btn confirm" id="runBtn">Chạy</button>
+      <button class="btn warn" id="stopBtn" disabled>Dừng</button>
+      <button class="btn ghost" id="batchCsvBtn">Xuất CSV toàn bộ</button>
+      <span class="grow"></span>
+      <span class="count-hint" id="batchHint"></span>
+    </div>
+  </section>
+
+  <!-- Nhật ký -->
+  <section class="card">
+    <div class="log-head">
+      <h2>Nhật ký</h2>
+      <span class="sub" style="margin-left:auto;color:var(--faint);font-size:12.5px">giống output ở cửa sổ terminal</span>
+    </div>
+    <div class="log" id="log">
+      <div class="l-dim">// Nhập MST rồi bấm “Bắt đầu · lấy captcha”.</div>
+    </div>
+  </section>
+
+</div>
+
+<div id="toasts"></div>
+<script src="/app.js"></script>
+</body>
+</html>

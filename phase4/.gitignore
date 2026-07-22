@@ -1,0 +1,9 @@
+node_modules/
+# Cấu hình cục bộ — CHỨA MẬT KHẨU DB/PROXY, tuyệt đối không commit
+.env
+# CSDL và bản xuất — dữ liệu cục bộ
+*.db
+*.db-wal
+*.db-shm
+*.csv
+verify-out/

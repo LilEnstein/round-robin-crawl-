@@ -1,0 +1,11 @@
+node_modules/
+ocr-service/.venv/
+# Cấu hình cục bộ — CHỨA PROXY/API KEY, tuyệt đối không commit
+.env
+# Ảnh captcha thật & nhãn — dữ liệu cục bộ, không commit
+fixtures/*.png
+fixtures/labels.json
+result.html
+result.csv
+captcha-current.png
+debug/

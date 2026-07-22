@@ -1,0 +1,3 @@
+node_modules/
+# Log thô của bench.ts — tích luỹ qua nhiều lượt chạy, không commit
+bench-log.jsonl

@@ -1,0 +1,11 @@
+HTTP/1.1 200 OK
+Content-Type: text/html; charset=utf-8
+Content-Language: en-US
+Set-Cookie: SCOUTER=z7an7ub6m7lstb; Expires=Sat, 07-Aug-94 12:22:58 GMT
+Date: Mon, 20 Jul 2026 09:08:51 GMT
+Expires: Thu, 01 Dec 1994 16:00:00 GMT
+Cache-Control: no-cache="set-cookie, set-cookie2"
+Strict-Transport-Security: max-age=16070400; includeSubDomains; preload
+Set-Cookie: TS0151a243=011c0ae7409fe64e955c076692c6806387e6c681fb6f93fe36207e22b92bc2633216c65a551a181795d2be0521b721438bc9f2be8089059217838316fc4e40ed3819c7a34f108206c4d22581c61c74bb33af805179; Path=/; Domain=.tracuunnt.gdt.gov.vn
+Transfer-Encoding: chunked
+

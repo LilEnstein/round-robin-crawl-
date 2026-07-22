@@ -1,0 +1,4 @@
+node_modules/
+# Cấu hình cục bộ — CHỨA API KEY/DB, tuyệt đối không commit
+.env
+result.html

@@ -1,0 +1,683 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>MST Lookup — Trạm duyệt captcha (demo)</title>
+<style>
+  :root{
+    --bg:#e9edf2;
+    --surface:#ffffff;
+    --surface-2:#f4f7fa;
+    --inset:#eef2f6;
+    --ink:#131a22;
+    --muted:#5a6675;
+    --faint:#8b95a3;
+    --line:#dbe2ea;
+    --brand:#0e7c7b;
+    --brand-d:#0b6462;
+    --confirm:#0e9f6e;
+    --confirm-d:#0a8a5f;
+    --warn:#b9781a;
+    --warn-bg:#fbf3e3;
+    --danger:#d84a53;
+    --danger-bg:#fbecec;
+    --ok-bg:#e7f6ee;
+    --r-lg:20px;
+    --r-md:14px;
+    --r-sm:10px;
+    --shadow:0 1px 2px rgba(19,26,34,.05), 0 12px 30px -18px rgba(19,26,34,.28);
+    --mono:ui-monospace,"SF Mono","Cascadia Code","Segoe UI Mono",Consolas,monospace;
+    --sans:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{
+    font-family:var(--sans);
+    background:
+      radial-gradient(1200px 500px at 88% -8%, #dfeceb 0%, transparent 55%),
+      var(--bg);
+    color:var(--ink);
+    line-height:1.5;
+    -webkit-font-smoothing:antialiased;
+    padding:28px 20px 56px;
+  }
+  .wrap{max-width:1080px;margin:0 auto}
+
+  /* ---------- Header ---------- */
+  header.top{
+    display:flex;align-items:center;gap:16px;flex-wrap:wrap;
+    margin-bottom:20px;
+  }
+  .brandmark{
+    width:44px;height:44px;border-radius:13px;flex:none;
+    background:linear-gradient(150deg,var(--brand),#12938f);
+    display:grid;place-items:center;color:#fff;font-weight:800;
+    box-shadow:0 8px 20px -8px rgba(14,124,123,.7);
+    font-size:19px;letter-spacing:-.5px;
+  }
+  .brandtext h1{font-size:19px;margin:0;letter-spacing:-.3px}
+  .brandtext p{margin:2px 0 0;color:var(--muted);font-size:13px}
+  .spring{flex:1}
+  .demo-pill{
+    font-size:12px;font-weight:700;color:var(--brand-d);
+    background:#d7ecea;border:1px solid #b9dedb;
+    padding:5px 12px;border-radius:999px;letter-spacing:.2px;
+  }
+
+  /* ---------- config strip ---------- */
+  .cfgstrip{
+    display:flex;gap:8px;flex-wrap:wrap;margin-bottom:18px;
+  }
+  .chip{
+    display:inline-flex;align-items:center;gap:7px;
+    background:var(--surface);border:1px solid var(--line);
+    border-radius:999px;padding:6px 13px;font-size:12.5px;color:var(--muted);
+    box-shadow:0 1px 1px rgba(19,26,34,.03);
+  }
+  .chip b{color:var(--ink);font-weight:650}
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--faint)}
+  .dot.on{background:var(--confirm)}
+  .dot.off{background:#c3ccd6}
+
+  /* ---------- cards ---------- */
+  .card{
+    background:var(--surface);border:1px solid var(--line);
+    border-radius:var(--r-lg);box-shadow:var(--shadow);
+    padding:22px;margin-bottom:18px;
+  }
+  .card.pad-lg{padding:24px 26px}
+  .card-head{display:flex;align-items:center;gap:10px;margin-bottom:16px}
+  .card-head .step{
+    width:24px;height:24px;border-radius:8px;flex:none;
+    background:var(--inset);color:var(--brand-d);font-weight:800;font-size:12.5px;
+    display:grid;place-items:center;border:1px solid var(--line);
+  }
+  .card-head h2{font-size:15px;margin:0;letter-spacing:-.2px}
+  .card-head .sub{color:var(--faint);font-size:12.5px;margin-left:auto}
+
+  /* ---------- query row ---------- */
+  .qrow{display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap}
+  .field{display:flex;flex-direction:column;gap:6px}
+  .field.grow{flex:1;min-width:220px}
+  label.lab{font-size:12.5px;font-weight:650;color:var(--muted)}
+  input.txt,select.txt{
+    font-family:var(--sans);font-size:15px;color:var(--ink);
+    background:var(--surface-2);border:1.5px solid var(--line);
+    border-radius:var(--r-sm);padding:11px 14px;outline:none;
+    transition:border-color .15s, box-shadow .15s, background .15s;
+  }
+  input.mst{font-family:var(--mono);letter-spacing:1px}
+  input.txt:focus,select.txt:focus{
+    border-color:var(--brand);background:#fff;
+    box-shadow:0 0 0 3.5px rgba(14,124,123,.14);
+  }
+
+  /* ---------- buttons ---------- */
+  .btn{
+    font-family:var(--sans);font-weight:700;font-size:14px;
+    border-radius:12px;padding:11px 18px;border:1.5px solid transparent;
+    cursor:pointer;display:inline-flex;align-items:center;gap:9px;
+    transition:transform .06s ease, filter .15s, background .15s, box-shadow .15s;
+    white-space:nowrap;
+  }
+  .btn:active{transform:translateY(1px)}
+  .btn:focus-visible{outline:3px solid rgba(14,124,123,.35);outline-offset:2px}
+  .btn .ic{font-size:15px;line-height:1}
+  .btn.brand{background:var(--brand);color:#fff;box-shadow:0 8px 18px -10px rgba(14,124,123,.9)}
+  .btn.brand:hover{background:var(--brand-d)}
+  .btn.confirm{background:var(--confirm);color:#fff;box-shadow:0 10px 20px -10px rgba(14,159,110,.9)}
+  .btn.confirm:hover{background:var(--confirm-d)}
+  .btn.ghost{background:#fff;color:var(--ink);border-color:var(--line)}
+  .btn.ghost:hover{background:var(--surface-2);border-color:#cfd8e2}
+  .btn.warn{background:#fff;color:var(--warn);border-color:#ecd6ac}
+  .btn.warn:hover{background:var(--warn-bg)}
+  .btn.lg{padding:13px 22px;font-size:14.5px}
+  .btn:disabled{opacity:.5;cursor:not-allowed;transform:none;filter:grayscale(.2)}
+
+  /* ---------- review panel ---------- */
+  .review-grid{
+    display:grid;grid-template-columns:1fr 1fr;gap:18px;
+  }
+  .pane{
+    background:var(--surface-2);border:1px solid var(--line);
+    border-radius:var(--r-md);padding:16px;
+  }
+  .pane .plab{
+    display:flex;align-items:center;gap:8px;font-size:12.5px;
+    font-weight:700;color:var(--muted);margin-bottom:12px;text-transform:none;
+  }
+  .plab .tag{
+    margin-left:auto;font-weight:650;font-size:11px;color:var(--faint);
+    background:var(--inset);border:1px solid var(--line);
+    padding:2px 8px;border-radius:999px;
+  }
+  .cap-frame{
+    background:#fff;border:1px solid var(--line);border-radius:var(--r-sm);
+    padding:14px;display:grid;place-items:center;min-height:132px;
+  }
+  #capCanvas{width:100%;max-width:280px;height:96px;image-rendering:auto;border-radius:6px}
+  .cap-actions{display:flex;justify-content:center;margin-top:10px}
+  .linkbtn{
+    background:none;border:none;color:var(--brand-d);font-weight:650;
+    font-size:12.5px;cursor:pointer;padding:4px 6px;border-radius:6px;
+  }
+  .linkbtn:hover{background:var(--inset)}
+
+  /* right pane */
+  .code-input{
+    width:100%;font-family:var(--mono);font-size:34px;font-weight:600;
+    letter-spacing:10px;text-align:center;color:var(--ink);
+    background:#fff;border:2px solid var(--line);border-radius:var(--r-sm);
+    padding:14px 10px;outline:none;text-transform:none;
+    transition:border-color .15s, box-shadow .15s;
+  }
+  .code-input:focus{border-color:var(--brand);box-shadow:0 0 0 4px rgba(14,124,123,.14)}
+  .count-row{display:flex;align-items:center;gap:10px;margin-top:12px}
+  .count-badge{
+    font-family:var(--mono);font-weight:700;font-size:13px;
+    padding:4px 11px;border-radius:999px;
+    background:var(--danger-bg);color:var(--danger);border:1px solid #f2cfd1;
+  }
+  .count-badge.ok{background:var(--ok-bg);color:var(--confirm-d);border-color:#bfe6d1}
+  .count-hint{font-size:12.5px;color:var(--faint)}
+
+  /* per-char compare strip (signature) */
+  .cmp{margin-top:14px}
+  .cmp-lab{font-size:12px;color:var(--muted);margin-bottom:7px;display:flex;gap:7px;align-items:center}
+  .cmp-lab .mini{font-size:10.5px;color:var(--faint);margin-left:auto}
+  .cmp-boxes{display:flex;gap:7px;flex-wrap:wrap}
+  .cbox{
+    width:38px;height:44px;border-radius:9px;display:grid;place-items:center;
+    font-family:var(--mono);font-size:20px;font-weight:600;
+    background:#fff;border:1.5px solid var(--line);color:var(--ink);
+    transition:.15s;
+  }
+  .cbox.match{border-color:#bfe6d1;background:var(--ok-bg);color:var(--confirm-d)}
+  .cbox.diff{border-color:#ecd6ac;background:var(--warn-bg);color:var(--warn)}
+  .cbox.empty{border-style:dashed;color:var(--faint)}
+
+  .review-actions{
+    display:flex;gap:12px;flex-wrap:wrap;margin-top:20px;
+    padding-top:18px;border-top:1px dashed var(--line);
+  }
+
+  /* ---------- result ---------- */
+  .banner{
+    display:flex;align-items:center;gap:12px;
+    background:var(--ok-bg);border:1px solid #bfe6d1;border-radius:var(--r-md);
+    padding:12px 16px;margin-bottom:16px;
+  }
+  .banner .kind{
+    font-family:var(--mono);font-weight:800;font-size:12.5px;color:#fff;
+    background:var(--confirm);padding:3px 9px;border-radius:7px;
+  }
+  .banner .meta{font-family:var(--mono);font-size:12.5px;color:var(--muted)}
+  .tablewrap{border:1px solid var(--line);border-radius:var(--r-md);overflow:auto}
+  table{width:100%;border-collapse:collapse;font-size:13px;min-width:640px}
+  th,td{padding:11px 13px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}
+  thead th{
+    background:var(--surface-2);color:var(--muted);font-weight:700;font-size:12px;
+    position:sticky;top:0;white-space:nowrap;
+  }
+  tbody tr:last-child td{border-bottom:none}
+  td.mst{font-family:var(--mono);white-space:nowrap;font-weight:600}
+  .status-pill{
+    display:inline-block;font-size:11.5px;font-weight:700;
+    background:var(--ok-bg);color:var(--confirm-d);border:1px solid #bfe6d1;
+    padding:2px 9px;border-radius:999px;white-space:nowrap;
+  }
+  .result-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px;align-items:center}
+  .result-actions .grow{flex:1}
+
+  /* ---------- log ---------- */
+  .log{
+    background:#0f1720;border-radius:var(--r-md);border:1px solid #1c2733;
+    color:#c7d2dd;font-family:var(--mono);font-size:12.5px;line-height:1.7;
+    padding:14px 16px;max-height:190px;overflow:auto;
+  }
+  .log .l-ok{color:#5fd6a0}
+  .log .l-warn{color:#e7b46a}
+  .log .l-err{color:#f08a8f}
+  .log .l-dim{color:#7f8da0}
+  .log-head{display:flex;align-items:center;gap:8px;margin-bottom:12px}
+  .log-head h2{font-size:14px;margin:0}
+
+  .empty-hint{
+    color:var(--faint);font-size:13px;text-align:center;padding:22px 10px;
+  }
+
+  /* ---------- toast ---------- */
+  #toasts{position:fixed;right:18px;bottom:18px;display:flex;flex-direction:column;gap:10px;z-index:50}
+  .toast{
+    background:#131a22;color:#fff;border-radius:12px;padding:12px 15px;
+    font-size:13px;font-weight:600;box-shadow:0 14px 30px -12px rgba(0,0,0,.5);
+    display:flex;gap:10px;align-items:center;min-width:220px;max-width:340px;
+    animation:pop .22s ease;
+  }
+  .toast.ok{background:#0c7a55}
+  .toast.warn{background:#8a5a13}
+  .toast.err{background:#a33740}
+  @keyframes pop{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+
+  .hidden{display:none !important}
+
+  @media (max-width:720px){
+    .review-grid{grid-template-columns:1fr}
+    body{padding:18px 12px 48px}
+    .card{padding:18px}
+    .code-input{font-size:28px;letter-spacing:8px}
+  }
+  @media (prefers-reduced-motion:reduce){
+    *{animation:none !important;transition:none !important}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="top">
+    <div class="brandmark">MST</div>
+    <div class="brandtext">
+      <h1>Trạm duyệt captcha — Tra cứu mã số thuế</h1>
+      <p>Người kiểm tra ở giữa · AI đọc captcha, bạn duyệt rồi gửi</p>
+    </div>
+    <div class="spring"></div>
+    <span class="demo-pill">BẢN DEMO GIAO DIỆN</span>
+  </header>
+
+  <!-- config strip mirrors the CLI's first 3 lines -->
+  <div class="cfgstrip">
+    <span class="chip"><span class="dot on"></span>Solver&nbsp;<b>review(ddddocr)</b></span>
+    <span class="chip"><span class="dot off"></span>Proxy&nbsp;<b>TẮT</b></span>
+    <span class="chip">POST-retry&nbsp;<b>maxTries=20</b>&nbsp;·&nbsp;<b>delayMs=500</b></span>
+    <span class="chip">CAPTCHA_LEN&nbsp;<b>5</b></span>
+  </div>
+
+  <!-- 1. Query -->
+  <section class="card pad-lg">
+    <div class="card-head">
+      <span class="step">1</span>
+      <h2>Tra cứu</h2>
+      <span class="sub">thay cho <span style="font-family:var(--mono)">npx tsx run.ts &lt;MST&gt;</span></span>
+    </div>
+    <div class="qrow">
+      <div class="field grow">
+        <label class="lab" for="mst">Mã số thuế cần tra</label>
+        <input class="txt mst" id="mst" value="0101248141" inputmode="numeric" autocomplete="off" spellcheck="false" />
+      </div>
+      <div class="field">
+        <label class="lab" for="solver">Bộ đọc</label>
+        <select class="txt" id="solver">
+          <option value="ddddocr">ddddocr (miễn phí)</option>
+          <option value="claude">Claude (tốn phí)</option>
+          <option value="hybrid">hybrid</option>
+        </select>
+      </div>
+      <button class="btn brand lg" id="startBtn"><span class="ic">▶</span>Bắt đầu · lấy captcha</button>
+    </div>
+  </section>
+
+  <!-- 2. Review -->
+  <section class="card pad-lg hidden" id="reviewCard">
+    <div class="card-head">
+      <span class="step">2</span>
+      <h2>Duyệt mã — bấm nút thì mới gửi</h2>
+      <span class="sub" id="attemptLabel">lượt #1</span>
+    </div>
+
+    <div class="review-grid">
+      <!-- left: real captcha -->
+      <div class="pane">
+        <div class="plab">🖼️ Ảnh captcha thật <span class="tag">từ cổng thuế</span></div>
+        <div class="cap-frame">
+          <canvas id="capCanvas" width="280" height="96" aria-label="ảnh captcha"></canvas>
+        </div>
+        <div class="cap-actions">
+          <button class="linkbtn" id="peekBtn" title="chỉ dùng khi demo">👁 Xem đáp án (demo)</button>
+        </div>
+      </div>
+
+      <!-- right: AI reading, editable -->
+      <div class="pane">
+        <div class="plab">✏️ Mã sẽ gửi <span class="tag" id="solverTag">AI đọc · sửa được</span></div>
+        <input class="code-input" id="codeInput" maxlength="5" autocomplete="off" spellcheck="false" aria-label="mã sẽ gửi" />
+        <div class="count-row">
+          <span class="count-badge" id="countBadge">0/5 ký tự</span>
+          <span class="count-hint">Đủ ký tự & khớp ảnh thì mới gửi · <b>Enter</b> = gửi nhanh</span>
+        </div>
+
+        <div class="cmp">
+          <div class="cmp-lab">Đối chiếu từng ký tự với ảnh
+            <span class="mini">phân biệt HOA / thường</span>
+          </div>
+          <div class="cmp-boxes" id="cmpBoxes"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="review-actions">
+      <button class="btn confirm lg" id="submitBtn"><span class="ic">✅</span>Đồng ý — Gửi</button>
+      <button class="btn warn" id="repairBtn"><span class="ic">✏️</span>Sửa — tôi tự nhập</button>
+      <button class="btn ghost" id="retryBtn"><span class="ic">🔄</span>Bỏ qua — captcha mới</button>
+    </div>
+  </section>
+
+  <!-- 3. Result -->
+  <section class="card pad-lg hidden" id="resultCard">
+    <div class="card-head">
+      <span class="step">3</span>
+      <h2>Kết quả tra cứu</h2>
+      <span class="sub" id="resultSub"></span>
+    </div>
+
+    <div class="banner" id="resultBanner">
+      <span class="kind">SUCCESS</span>
+      <span class="meta" id="bannerMeta"></span>
+    </div>
+
+    <div class="tablewrap">
+      <table id="resultTable">
+        <thead>
+          <tr>
+            <th>STT</th><th>MST</th><th>Tên người nộp thuế</th>
+            <th>Địa chỉ trụ sở / KD</th><th>Cơ quan thuế</th><th>Trạng thái MST</th>
+          </tr>
+        </thead>
+        <tbody id="resultBody"></tbody>
+      </table>
+    </div>
+
+    <div class="result-actions">
+      <button class="btn brand" id="csvBtn"><span class="ic">⤓</span>Xuất CSV (mở bằng Excel)</button>
+      <button class="btn ghost" id="againBtn"><span class="ic">↺</span>Tra mã khác</button>
+      <span class="grow"></span>
+      <span class="count-hint" id="csvHint">CSV có dấu nhận diện UTF-8 · tiếng Việt không vỡ</span>
+    </div>
+  </section>
+
+  <!-- log -->
+  <section class="card">
+    <div class="log-head">
+      <span class="step" style="width:24px;height:24px;border-radius:8px;background:var(--inset);color:var(--brand-d);font-weight:800;font-size:12.5px;display:grid;place-items:center;border:1px solid var(--line)">›_</span>
+      <h2>Nhật ký</h2>
+      <span class="sub" style="margin-left:auto;color:var(--faint);font-size:12.5px">giống output ở cửa sổ 2</span>
+    </div>
+    <div class="log" id="log">
+      <div class="l-dim">// Nhập MST rồi bấm “Bắt đầu · lấy captcha” để mô phỏng luồng.</div>
+    </div>
+  </section>
+
+</div>
+
+<div id="toasts"></div>
+
+<script>
+(function(){
+  "use strict";
+
+  // ---- state ----
+  const state = {
+    truth: "",        // captcha thật (ground-truth của demo)
+    attempt: 0,
+    mst: "",
+    running: false,
+  };
+
+  const $ = id => document.getElementById(id);
+  const el = {
+    mst:$("mst"), solver:$("solver"), startBtn:$("startBtn"),
+    reviewCard:$("reviewCard"), attemptLabel:$("attemptLabel"),
+    canvas:$("capCanvas"), peekBtn:$("peekBtn"),
+    code:$("codeInput"), countBadge:$("countBadge"),
+    cmpBoxes:$("cmpBoxes"), solverTag:$("solverTag"),
+    submitBtn:$("submitBtn"), repairBtn:$("repairBtn"), retryBtn:$("retryBtn"),
+    resultCard:$("resultCard"), resultSub:$("resultSub"),
+    resultBanner:$("resultBanner"), bannerMeta:$("bannerMeta"),
+    resultBody:$("resultBody"), csvBtn:$("csvBtn"), againBtn:$("againBtn"),
+    log:$("log"),
+  };
+
+  const LEN = 5;
+  const ALPHABET = "ABDEFGHKMNPRTXYabdefghkmnpqrtxy234789";
+
+  // ---- utils ----
+  function rand(n){ return Math.floor(Math.random()*n); }
+  function pick(s){ return s[rand(s.length)]; }
+  function genCaptcha(){
+    let s=""; for(let i=0;i<LEN;i++) s+=pick(ALPHABET); return s;
+  }
+
+  function log(msg, cls){
+    const div=document.createElement("div");
+    if(cls) div.className=cls;
+    div.textContent=msg;
+    el.log.appendChild(div);
+    el.log.scrollTop = el.log.scrollHeight;
+  }
+  function clearLog(){ el.log.innerHTML=""; }
+
+  function toast(msg, kind){
+    const t=document.createElement("div");
+    t.className="toast "+(kind||"");
+    const ic = kind==="ok"?"✅":kind==="warn"?"⚠️":kind==="err"?"⛔":"ℹ️";
+    t.innerHTML='<span>'+ic+'</span><span>'+msg+'</span>';
+    $("toasts").appendChild(t);
+    setTimeout(()=>{ t.style.opacity="0"; t.style.transform="translateY(8px)"; },2600);
+    setTimeout(()=>t.remove(),3000);
+  }
+
+  // ---- draw a distorted captcha on canvas ----
+  function drawCaptcha(text){
+    const c=el.canvas, ctx=c.getContext("2d");
+    const W=c.width, H=c.height;
+    ctx.clearRect(0,0,W,H);
+    // bg
+    const g=ctx.createLinearGradient(0,0,W,H);
+    g.addColorStop(0,"#f3f5f7"); g.addColorStop(1,"#e7ebef");
+    ctx.fillStyle=g; ctx.fillRect(0,0,W,H);
+    // noise dots
+    for(let i=0;i<70;i++){
+      ctx.fillStyle="rgba(80,95,110,"+(0.06+Math.random()*0.12)+")";
+      ctx.beginPath();
+      ctx.arc(Math.random()*W,Math.random()*H,Math.random()*1.6,0,7);
+      ctx.fill();
+    }
+    // interference lines
+    for(let i=0;i<4;i++){
+      ctx.strokeStyle="rgba("+(20+rand(60))+","+(60+rand(60))+","+(90+rand(60))+",0.35)";
+      ctx.lineWidth=1+Math.random();
+      ctx.beginPath();
+      ctx.moveTo(0,Math.random()*H);
+      ctx.bezierCurveTo(W*0.3,Math.random()*H, W*0.6,Math.random()*H, W,Math.random()*H);
+      ctx.stroke();
+    }
+    // characters
+    const colors=["#1f3550","#264a3c","#4a2c46","#3a3120","#1d3f4a"];
+    const step=(W-24)/text.length;
+    for(let i=0;i<text.length;i++){
+      ctx.save();
+      const x=16+step*i+step/2;
+      const y=H/2 + (Math.random()*10-5);
+      ctx.translate(x,y);
+      ctx.rotate((Math.random()*0.5-0.25));
+      ctx.font="700 "+(38+rand(6))+"px ui-monospace, Consolas, monospace";
+      ctx.textAlign="center"; ctx.textBaseline="middle";
+      ctx.fillStyle=colors[rand(colors.length)];
+      ctx.fillText(text[i],0,0);
+      ctx.restore();
+    }
+  }
+
+  // ---- simulate the AI OCR (with realistic small errors) ----
+  const CONFUSE = {O:"0",o:"0","0":"O",l:"1",I:"1",X:"K",K:"X",R:"P",P:"R",n:"m",m:"n",E:"B",B:"8",G:"6",q:"g"};
+  function fakeOCR(truth){
+    const roll=Math.random();
+    let out=truth.split("");
+    if(roll<0.55){ /* perfect */ }
+    else if(roll<0.75){ out.splice(rand(out.length),1); }               // drop 1 char -> 4/5
+    else if(roll<0.90){ const i=rand(out.length); const ch=out[i];
+      out[i]= CONFUSE[ch] || pick(ALPHABET); }                          // substitute
+    else { const i=rand(out.length); const ch=out[i];                   // wrong case
+      out[i]= ch===ch.toUpperCase()? ch.toLowerCase(): ch.toUpperCase(); }
+    return out.join("");
+  }
+
+  // ---- char compare strip ----
+  function renderCompare(){
+    const val=el.code.value;
+    el.cmpBoxes.innerHTML="";
+    for(let i=0;i<LEN;i++){
+      const box=document.createElement("div");
+      box.className="cbox";
+      const ch=val[i];
+      if(ch===undefined || ch===""){ box.classList.add("empty"); box.textContent="·"; }
+      else{
+        box.textContent=ch;
+        if(ch===state.truth[i]) box.classList.add("match");
+        else box.classList.add("diff");
+      }
+      el.cmpBoxes.appendChild(box);
+    }
+    // count badge
+    const n=val.length;
+    el.countBadge.textContent=n+"/"+LEN+" ký tự";
+    el.countBadge.classList.toggle("ok", n===LEN);
+  }
+
+  // ---- flow ----
+  function startLookup(){
+    const mst=(el.mst.value||"").trim();
+    if(!mst){ toast("Nhập mã số thuế đã","warn"); el.mst.focus(); return; }
+    state.mst=mst; state.attempt=0;
+    clearLog();
+    log("Solver = "+ (el.solver.value==="ddddocr"?"review(ddddocr)":el.solver.value), "l-dim");
+    log("Proxy: TẮT — đi thẳng từ IP máy bạn", "l-dim");
+    log("Cấu hình POST-retry: maxTries=20, delayMs=500", "l-dim");
+    log("› Tra cứu MST "+mst+" …");
+    el.resultCard.classList.add("hidden");
+    newCaptcha(true);
+  }
+
+  function newCaptcha(firstTime){
+    state.attempt++;
+    state.truth=genCaptcha();
+    drawCaptcha(state.truth);
+    const read=fakeOCR(state.truth);
+    el.code.value=read;
+    el.solverTag.textContent = el.solver.value==="ddddocr" ? "ddddocr · sửa được" : el.solver.value+" · sửa được";
+    el.attemptLabel.textContent="lượt #"+state.attempt;
+    renderCompare();
+    el.reviewCard.classList.remove("hidden");
+    const hit = read.length+"/"+LEN;
+    log('👁 OCR đọc được: "'+read+'" ('+hit+' ký tự) — chờ bạn bấm nút…', "l-warn");
+    if(firstTime){
+      el.reviewCard.scrollIntoView({behavior:"smooth", block:"center"});
+    }
+    setTimeout(()=>el.code.focus(),120);
+  }
+
+  function submit(){
+    const val=el.code.value;
+    if(val.length!==LEN){
+      toast("Chưa đủ "+LEN+" ký tự","warn");
+      el.code.focus(); return;
+    }
+    log("[lượt "+state.attempt+"] gửi mã “"+val+"” …");
+    // demo verdict: correct captcha => SUCCESS, else CAPTCHA_WRONG -> auto new captcha
+    if(val===state.truth){
+      const tries = 2+rand(5);
+      log("[lượt "+state.attempt+"] KIND=SUCCESS | node="+nodeId()+" | POST tries="+tries, "l-ok");
+      log("   → đã lưu result.html", "l-ok");
+      showResult(tries);
+      toast("Đã nhận · tra cứu thành công","ok");
+    }else{
+      log("[lượt "+state.attempt+"] KIND=CAPTCHA_WRONG ❌ — AI/mã đọc nhầm, lấy captcha mới…", "l-err");
+      toast("Mã sai — tự lấy captcha mới","err");
+      setTimeout(()=>newCaptcha(false),650);
+    }
+  }
+
+  function nodeId(){
+    const s="abcdefghijklmnopqrstuvwxyz0123456789";
+    let r=""; for(let i=0;i<9;i++) r+=s[rand(s.length)]; return r;
+  }
+
+  // ---- result data ----
+  function buildRows(mst){
+    // demo dataset: the Kalapa sample from the guide, else a generic single row
+    if(mst.startsWith("0108438085")){
+      return [
+        ["1","0108438085-001","VĂN PHÒNG ĐẠI DIỆN TẠI THÀNH PHỐ HỒ CHÍ MINH – CÔNG TY CỔ PHẦN KALAPA","TP. Hồ Chí Minh","Cục Thuế TP. Hồ Chí Minh","NNT đang hoạt động"],
+        ["2","0108438085","CÔNG TY CỔ PHẦN KALAPA","Hà Nội","Cục Thuế TP. Hà Nội","NNT đang hoạt động"],
+      ];
+    }
+    return [
+      ["1", mst, "CÔNG TY TNHH MẪU — DỮ LIỆU DEMO", "Hà Nội", "Cục Thuế TP. Hà Nội", "NNT đang hoạt động"],
+    ];
+  }
+  let currentRows=[];
+
+  function showResult(tries){
+    currentRows=buildRows(state.mst);
+    el.resultBody.innerHTML="";
+    currentRows.forEach(r=>{
+      const tr=document.createElement("tr");
+      tr.innerHTML =
+        "<td>"+r[0]+"</td>"+
+        '<td class="mst">'+r[1]+"</td>"+
+        "<td>"+r[2]+"</td>"+
+        "<td>"+r[3]+"</td>"+
+        "<td>"+r[4]+"</td>"+
+        '<td><span class="status-pill">'+r[5]+"</span></td>";
+      el.resultBody.appendChild(tr);
+    });
+    el.bannerMeta.textContent = "node="+nodeId()+" · POST tries="+tries+" · lượt #"+state.attempt;
+    el.resultSub.textContent = currentRows.length+" dòng · 6 cột";
+    el.reviewCard.classList.add("hidden");
+    el.resultCard.classList.remove("hidden");
+    el.resultCard.scrollIntoView({behavior:"smooth", block:"start"});
+  }
+
+  // ---- CSV export (UTF-8 BOM, giống mục 3b) ----
+  function exportCsv(){
+    if(!currentRows.length){ toast("Chưa có dữ liệu","warn"); return; }
+    const header=["STT","MST","Tên người nộp thuế","Địa chỉ trụ sở/địa chỉ kinh doanh","Cơ quan thuế quản lý","Trạng thái MST"];
+    const esc=v=>{ v=String(v); return /[",\n]/.test(v) ? '"'+v.replace(/"/g,'""')+'"' : v; };
+    const lines=[header.map(esc).join(",")].concat(currentRows.map(r=>r.map(esc).join(",")));
+    const csv="\uFEFF"+lines.join("\r\n");   // BOM để Excel nhận UTF-8
+    const blob=new Blob([csv],{type:"text/csv;charset=utf-8"});
+    const url=URL.createObjectURL(blob);
+    const a=document.createElement("a");
+    a.href=url; a.download="result.csv"; a.click();
+    URL.revokeObjectURL(url);
+    log("✅ result.html → result.csv ("+currentRows.length+" dòng, 6 cột)","l-ok");
+    toast("Đã tải result.csv","ok");
+  }
+
+  // ---- events ----
+  el.startBtn.addEventListener("click", startLookup);
+  el.mst.addEventListener("keydown", e=>{ if(e.key==="Enter") startLookup(); });
+
+  el.code.addEventListener("input", renderCompare);
+  el.code.addEventListener("keydown", e=>{ if(e.key==="Enter"){ e.preventDefault(); submit(); }});
+
+  el.submitBtn.addEventListener("click", submit);
+  el.repairBtn.addEventListener("click", ()=>{ el.code.focus(); el.code.select(); toast("Sửa mã rồi bấm Đồng ý (hoặc Enter)"); });
+  el.retryBtn.addEventListener("click", ()=>{ log("🔄 Bỏ qua — lấy captcha mới…","l-dim"); newCaptcha(false); });
+
+  el.peekBtn.addEventListener("click", ()=>{
+    toast("Đáp án ảnh (demo): "+state.truth);
+  });
+
+  el.csvBtn.addEventListener("click", exportCsv);
+  el.againBtn.addEventListener("click", ()=>{
+    el.resultCard.classList.add("hidden");
+    el.mst.focus(); el.mst.select();
+    window.scrollTo({top:0,behavior:"smooth"});
+  });
+
+})();
+</script>
+</body>
+</html>
