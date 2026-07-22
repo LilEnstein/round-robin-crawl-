@@ -1,4 +1,5 @@
 import got, { type Got } from 'got';
+import https from 'node:https';
 import { writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline/promises';
 import { stdin as input, stdout as output } from 'node:process';
@@ -47,15 +48,20 @@ const nextProxy = (): string | undefined =>
 const CA = trustedCAs();
 
 /**
- * Tạo got client; nếu có proxyUrl thì mọi request của client này đi qua proxy đó.
- *
- * Không proxy ⇒ KHÔNG set `agent` → got rơi thẳng xuống `https.globalAgent` của Node, mà từ
- * Node 19+ agent này đã mặc định `keepAlive: true` — 1 kết nối TCP được tái dùng xuyên suốt
- * GET captcha → POST. Có proxy ⇒ `HttpsProxyAgent` KHÔNG tự kế thừa mặc định đó (Agent gốc của
- * nó là `keepAlive: false`) nên phải set tường minh, nếu không sẽ mất tái sử dụng connection dù
- * nhánh trực tiếp vẫn có — xem ARCHITECTURE.md §2.3.
+ * Tạo agent keep-alive cho MỘT proxy cụ thể (hoặc đi thẳng nếu `proxyUrl` rỗng). LUÔN tạo
+ * TƯỜNG MINH — không còn nhánh "không set agent ⇒ rơi xuống `https.globalAgent` CHUNG của Node"
+ * như bản cũ, vì global agent bị CHIA SẺ giữa mọi flow/worker trong cùng process, phá vỡ việc
+ * cache-theo-proxy ở `ConnectionPool` bên dưới (xem ARCHITECTURE.md §2.4).
  */
-export const makeClient = (proxyUrl?: string): Got =>
+const makeAgent = (proxyUrl?: string) =>
+    proxyUrl ? new HttpsProxyAgent(proxyUrl, { keepAlive: true }) : new https.Agent({ keepAlive: true });
+
+/**
+ * Tạo got client dùng `agent` đã cho — mặc định tự tạo agent MỚI nếu không truyền (giữ nguyên
+ * cách gọi 1-tham-số cũ cho các chỗ gọi rời/test), nhưng bên trong `MstLookupPipeline.lookup()`
+ * sẽ luôn truyền agent LẤY TỪ `ConnectionPool` để tái sử dụng xuyên suốt batch (§2.4).
+ */
+export const makeClient = (proxyUrl?: string, agent = makeAgent(proxyUrl)): Got =>
     got.extend({
         headers: { 'user-agent': UA, referer: PAGE },
         throwHttpErrors: false,
@@ -64,8 +70,35 @@ export const makeClient = (proxyUrl?: string): Got =>
         // qua HttpsProxyAgent (agent spread ...opts vào tls.connect tới đích). Verify VẪN bật.
         ...(CA ? { https: { certificateAuthority: CA } } : {}),
         // KHÔNG cookieJar: tự quản cookie để GHIM JSESSIONID node captcha
-        ...(proxyUrl ? { agent: { https: new HttpsProxyAgent(proxyUrl, { keepAlive: true }) } } : {}),
+        agent: { https: agent },
     });
+
+/**
+ * ConnectionPool (ARCHITECTURE.md §2.4) — cache 1 agent keep-alive THEO TỪNG proxy key, tạo lazy
+ * lần đầu cần tới, tái sử dụng xuyên suốt nhiều lượt `.lookup()` của CÙNG một `MstLookupPipeline`
+ * (1 worker = 1 pipeline = 1 pool). KHÔNG đổi nhịp xoay proxy của `nextProxy()` (vẫn xoay mỗi
+ * lượt như cũ) — chỉ đổi việc agent của proxy đó có bị huỷ sau mỗi lượt hay được giữ ấm lại.
+ */
+export class ConnectionPool {
+    private readonly agents = new Map<string, ReturnType<typeof makeAgent>>();
+
+    /** Lấy (hoặc tạo mới nếu chưa có) agent dính cho đúng proxy key này. */
+    get(proxyUrl?: string): ReturnType<typeof makeAgent> {
+        const key = proxyUrl ?? '';
+        let agent = this.agents.get(key);
+        if (!agent) {
+            agent = makeAgent(proxyUrl);
+            this.agents.set(key, agent);
+        }
+        return agent;
+    }
+
+    /** Huỷ mọi connection đang cache — gọi khi pipeline/worker kết thúc, tránh rò socket/FD. */
+    destroy(): void {
+        for (const agent of this.agents.values()) agent.destroy();
+        this.agents.clear();
+    }
+}
 
 const readCookie = (sc: string[] | undefined, name: string): string | null => {
     for (const c of sc ?? []) { const m = c.match(new RegExp(`^${name}=([^;]+)`)); if (m) return m[1]; }
@@ -74,19 +107,29 @@ const readCookie = (sc: string[] | undefined, name: string): string | null => {
 const nodeOf = (js: string | null) => (js ? js.split(':')[1] ?? null : null);
 
 export class MstLookupPipeline {
+    /** ConnectionPool riêng của pipeline này — §2.4: 1 pipeline (1 worker) = 1 pool. */
+    private readonly connections = new ConnectionPool();
+
     constructor(
         private readonly solver: CaptchaSolver,
         private readonly maxTries = 20,
         private readonly delayMs = 500,
     ) {}
 
+    /** Huỷ mọi connection đang giữ ấm — gọi khi pipeline/worker kết thúc (§2.4, §7.6). */
+    destroy(): void {
+        this.connections.destroy();
+    }
+
     async lookup(
         q: MstQuery,
     ): Promise<{ kind: ResultKind; tries: number; node: string | null; html: string; proxyUsed: boolean }> {
         // Sticky 1 proxy cho CẢ lượt (giống proxy-per-session của Crawlee) để cookie/pin nhất quán.
+        // Nhịp xoay proxy KHÔNG đổi (§2.4) — chỉ agent của proxy đó giờ LẤY TỪ pool (tái sử dụng
+        // xuyên suốt batch) thay vì tạo mới rồi huỷ sau mỗi lượt.
         const proxy = nextProxy();
         const proxyUsed = Boolean(proxy);
-        const http = makeClient(proxy);
+        const http = makeClient(proxy, this.connections.get(proxy));
         if (proxy) console.log(`   (đi qua proxy: ${proxy.replace(/\/\/[^@]*@/, '//***@')})`);
 
         let ts = readCookie((await http.get(PAGE)).headers['set-cookie'], 'TS0151a243');
